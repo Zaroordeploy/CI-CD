@@ -1,0 +1,85 @@
+parameters:
+  - name: projectPath
+    type: string
+  - name: testProjectsPath
+    type: string
+    default: '**/*Test*.csproj'
+  - name: preSteps
+    type: stepList
+    default: []
+  - name: postSteps
+    type: stepList
+    default: []
+  - name: netVersion
+    type: string
+    default: '6.x'
+  - name: packagesToPush
+    type: string
+    default: ''
+  - name: pool
+    type: string
+    default: Azure Pipelines
+  - name: buildContainerImage
+    type: boolean
+    default: false
+  - name: containerNamespace
+    type: string
+    default: ''
+  - name: assemblyVersion
+    type: string
+    default: $(Build.BuildNumber)
+
+jobs:
+  - job:
+    pool:
+      name: ${{ parameters.pool }}
+    workspace:
+      clean: all
+    steps:
+      - checkout: self
+        fetchDepth: 0
+        submodules: true
+      - ${{ parameters.preSteps }}
+      - task: UseDotNet@2
+        inputs:
+          version: ${{ parameters.netVersion }}
+      - task: DotNetCoreCLI@2
+        inputs:
+          command: 'restore'
+          projects: '**/*.csproj'
+          feedsToUse: 'select'
+          vstsFeed: '5e626efa-8c5f-491c-af95-b9176386192d'
+          arguments: '--configuration Release /p:Version=${{ parameters.assemblyVersion }}'
+          restoreArguments: '--locked-mode'
+      # - task: DotNetCoreCLI@2
+      #   inputs:
+      #     command: 'test'
+      #     projects: ${{ parameters.testProjectsPath }}
+      #     arguments: '--configuration Release /p:Version=${{ parameters.assemblyVersion }}'
+      #     publishTestResults: true
+      - task: DotNetCoreCLI@2
+        inputs:
+          command: 'publish'
+          publishWebProjects: false
+          projects: ${{ parameters.projectPath }}
+          arguments: '--configuration Release --output $(Build.ArtifactStagingDirectory) /p:Version=${{ parameters.assemblyVersion }}'
+      - ${{ if gt(length(parameters.packagesToPush), 0) }}:
+        - task: DotNetCoreCLI@2
+          inputs:
+            command: 'push'
+            packagesToPush: ${{ parameters.packagesToPush }}
+            nuGetFeedType: 'internal'
+            publishVstsFeed: '5e626efa-8c5f-491c-af95-b9176386192d'
+      - ${{ if eq(parameters.buildContainerImage, true) }}:
+        - task: Docker@2
+          inputs:
+            command: login
+            containerRegistry: 'BTOexampleengine'
+        - task: DotNetCoreCLI@2
+          inputs:
+            command: 'publish'
+            publishWebProjects: false
+            projects: ${{ parameters.projectPath }}
+            arguments: '--configuration Release --os linux --arch x64 /p:Version=${{ parameters.assemblyVersion }} /p:PublishProfile=DefaultContainer /p:ContainerImageName=${{ parameters.containerNamespace }} /p:ContainerImageTags=$(Build.BuildNumber) /p:ContainerRegistry=btoacrsea.azurecr.io'
+      - task: PublishBuildArtifacts@1
+      - ${{ parameters.postSteps }}

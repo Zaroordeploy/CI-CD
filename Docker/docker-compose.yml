@@ -1,0 +1,85 @@
+version: '3'
+
+volumes:
+  production_postgres_data: {}
+  production_postgres_data_backups: {}
+  production_traefik: {}
+  django_log_volume: {}
+  django_cron_volume: {}
+
+services:
+  django: &django
+    build:
+      context: .
+      dockerfile: ./compose/production/django/Dockerfile
+    image: transaction_production_django
+    depends_on:
+      - redis
+    volumes:
+      - .:/app:z
+      - django_log_volume:/app/config/settings/log
+      - django_cron_volume:/app/transaction/market
+    env_file:
+      - ./.envs/.production/.django
+      - ./.envs/.production/.postgres
+      - .env
+    environment:
+      - GOOGLE_APPLICATION_CREDENTIALS=/app/logging-service-account-gcp.json
+    command: /start
+
+  web:
+    image: nginx
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.http.routers.web.rule=Host(`transaction.ethan-ai.com`)'
+      - 'traefik.http.routers.web.entrypoints=web'
+      - 'traefik.http.services.web.loadbalancer.server.port=80'
+
+  traefik:
+    build:
+      context: .
+      dockerfile: ./compose/production/traefik/Dockerfile
+    image: transaction_production_traefik
+    depends_on:
+      - django
+    volumes:
+      - production_traefik:/etc/traefik/acme
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - '0.0.0.0:80:80'
+      - '0.0.0.0:443:443'
+      - '0.0.0.0:5555:5555'
+    environment:
+      - TRAEFIK_PROVIDERS_DOCKER=true
+      - TRAEFIK_ENTRYPOINTS_WEB_ADDRESS=:80
+      - TRAEFIK_ENTRYPOINTS_WEBSECURE_ADDRESS=:443
+      - TRAEFIK_CERTIFICATESRESOLVERS_MYRESOLVER_ACME_TLSCHALLENGE=true
+      - TRAEFIK_CERTIFICATESRESOLVERS_MYRESOLVER_ACME_EMAIL=dharmik@ethan-ai.com
+      - TRAEFIK_CERTIFICATESRESOLVERS_MYRESOLVER_ACME_STORAGE=/etc/traefik/acme/acme.json
+
+  redis:
+    image: redis:6
+
+  celeryworker:
+    <<: *django
+    image: transaction_production_celeryworker
+    command: /start-celeryworker
+
+  celerybeat:
+    <<: *django
+    image: transaction_production_celerybeat
+    command: /start-celerybeat
+
+  flower:
+    <<: *django
+    image: transaction_production_flower
+    command: /start-flower
+
+  awscli:
+    build:
+      context: .
+      dockerfile: ./compose/production/aws/Dockerfile
+    env_file:
+      - ./.envs/.production/.django
+    volumes:
+      - production_postgres_data_backups:/backups:z

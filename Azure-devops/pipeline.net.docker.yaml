@@ -1,0 +1,52 @@
+parameters:
+  - name: pool
+    type: string
+    default: Azure Pipelines
+  - name: projectPath
+    type: string
+  - name: testProjectsPath
+    type: string
+    default: '**/*Test*.csproj'
+  - name: startingAssembly
+    type: string
+  - name: containerRegistry
+    type: string
+    default: '7bf9cc9b-d3fa-4e56-87de-399d2fd6b4d1'
+  - name: containerRegistryUrl
+    type: string
+    default: 'btoexampleengine.azurecr.io'
+  - name: containerRepository
+    type: string
+  - name: dockerFile
+    type: string
+    default: '**/Dockerfile'
+
+jobs:
+  - job:
+    pool:
+      name: ${{ parameters.pool }}
+    workspace:
+      clean: all
+    steps:
+     - task: Docker@2
+       inputs:
+         containerRegistry: ${{ parameters.containerRegistry }}
+         repository: ${{ parameters.containerRepository }}
+         command: 'build'
+         Dockerfile: ${{ parameters.dockerFile }}
+         tags: |
+           $(Build.BuildNumber)
+         arguments: '--build-arg FEED_ACCESSTOKEN=$(System.AccessToken) --build-arg PROJECT_PATH=${{ parameters.projectPath }} --build-arg STARTING_ASSEMBLY=${{ parameters.startingAssembly }} --build-arg VERSION=$(Build.BuildNumber)'
+     - task: Docker@2
+       inputs:
+         containerRegistry: ${{ parameters.containerRegistry }}
+         repository: ${{ parameters.containerRepository }}
+         command: 'push'
+         tags: |
+           $(Build.BuildNumber)
+    #  - template: pipeline.trivy.yml
+    #    parameters:
+    #      containerRegistry: ${{ parameters.containerRegistry }}
+    #      containerRegistryUrl: ${{ parameters.containerRegistryUrl }}
+    #      containerRepository: ${{ parameters.containerRepository }}
+      # - task: PublishBuildArtifacts@1
